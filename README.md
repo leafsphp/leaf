@@ -139,8 +139,9 @@ These companies give Leaf free hosting, tools and credits that keep the project 
       <a href="https://neon.com">
         <picture>
           <source media="(prefers-color-scheme: dark)" srcset="https://neon.com/brand/neon-logo-dark-color.svg" />
-          <img src="https://neon.com/brand/neon-logo-light-color.svg" width="130" alt="Neon" />
+          <img src="https://neon.com/brand/neon-logo-light-color.svg" width="130" height="56" alt="Neon" />
         </picture>
+        <br /><b>Neon</b>
       </a>
     </td>
   </tr>
