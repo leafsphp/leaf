@@ -117,9 +117,9 @@ We are glad to have you. All contributions are welcome! To get started, familiar
 
 To report a security vulnerability, you can reach out to [@mychidarko](https://twitter.com/mychidarko) or [@leafphp](https://twitter.com/leafphp) on twitter. We will coordinate the fix and eventually commit the solution in this project.
 
-## 💚 Sponsors
+## 💚 Supported by
 
-Leaf is free and open source because these companies back it. Thank you for keeping it that way.
+These companies give Leaf free hosting, tools and credits that keep the project running. Thank you.
 
 <table>
   <tr>
@@ -146,7 +146,7 @@ Leaf is free and open source because these companies back it. Thank you for keep
   </tr>
 </table>
 
-Want your logo here? See [Support Leaf](https://leafphp.dev/support/).
+Want to support Leaf too? See [Support Leaf](https://leafphp.dev/support/).
 
 ## 🤩 Sponsoring Leaf
 
