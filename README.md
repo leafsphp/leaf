@@ -117,6 +117,37 @@ We are glad to have you. All contributions are welcome! To get started, familiar
 
 To report a security vulnerability, you can reach out to [@mychidarko](https://twitter.com/mychidarko) or [@leafphp](https://twitter.com/leafphp) on twitter. We will coordinate the fix and eventually commit the solution in this project.
 
+## 💚 Sponsors
+
+Leaf is free and open source because these companies back it. Thank you for keeping it that way.
+
+<table>
+  <tr>
+    <td align="center" valign="middle" width="20%">
+      <a href="https://netlify.com"><img src="https://user-images.githubusercontent.com/26604242/186772985-b21c2850-3cc3-41c6-9299-fe9cc5bac46a.png" width="56" height="56" alt="Netlify" /><br /><b>Netlify</b></a>
+    </td>
+    <td align="center" valign="middle" width="20%">
+      <a href="https://anthropic.com"><img src="https://avatars.githubusercontent.com/u/76263028?s=200&v=4" width="56" height="56" alt="Anthropic" /><br /><b>Anthropic</b></a>
+    </td>
+    <td align="center" valign="middle" width="20%">
+      <a href="https://www.algolia.com/"><img src="https://avatars.githubusercontent.com/u/2034458?s=200&v=4" width="56" height="56" alt="Algolia" /><br /><b>Algolia</b></a>
+    </td>
+    <td align="center" valign="middle" width="20%">
+      <a href="https://github.com/"><img src="https://avatars.githubusercontent.com/u/9919?s=200&v=4" width="56" height="56" alt="GitHub" /><br /><b>GitHub</b></a>
+    </td>
+    <td align="center" valign="middle" width="20%">
+      <a href="https://neon.com">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="https://neon.com/brand/neon-logo-dark-color.svg" />
+          <img src="https://neon.com/brand/neon-logo-light-color.svg" width="130" alt="Neon" />
+        </picture>
+      </a>
+    </td>
+  </tr>
+</table>
+
+Want your logo here? See [Support Leaf](https://leafphp.dev/support/).
+
 ## 🤩 Sponsoring Leaf
 
 We are committed to keeping Leaf open-source and free, but maintaining and developing new features now requires significant time and resources. As the project has grown, so have the costs, which have been mostly covered by the team. To sustain and grow Leaf, we need your help to support full-time maintainers.
