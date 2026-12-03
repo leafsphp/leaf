@@ -294,6 +294,19 @@ class App extends Router
 
         Config::set('session', true);
 
+        // a worker runs this once, at boot, where there is no visitor and no
+        // session: each request has to start its own session and token instead
+        if (\defined('LEAF_WORKER') && \LEAF_WORKER) {
+            Anchor\CSRF::config($options);
+
+            $this->use(function () {
+                Anchor\CSRF::init();
+                Anchor\CSRF::validate();
+            });
+
+            return;
+        }
+
         if (!Anchor\CSRF::token()) {
             Anchor\CSRF::config($options);
             Anchor\CSRF::init();
@@ -430,6 +443,137 @@ class App extends Router
      */
     public static function run(?callable $callback = null)
     {
+        // Under a worker runtime (Eien, FrankenPHP worker mode) the app boots once
+        // and this call becomes the request loop. App code stays the same.
+        if (!static::$serving && \defined('LEAF_WORKER') && \LEAF_WORKER) {
+            return static::serve($callback);
+        }
+
         return parent::run($callback);
+    }
+
+    /********************************************************************************
+     * Worker mode
+     *******************************************************************************/
+
+    /**
+     * True once run() has turned into a worker's request loop
+     * @var bool
+     */
+    protected static $serving = false;
+
+    /**
+     * Callbacks that clear per-request state before a worker takes its next request
+     * @var callable[]
+     */
+    protected static $requestResets = [];
+
+    /**
+     * Run code before every request a worker serves.
+     *
+     * A worker keeps objects alive between requests, so anything a module
+     * remembers about one request (the signed-in user, validation errors)
+     * has to be cleared before the next. Modules register that cleanup
+     * here. Outside worker mode the callback is never called.
+     *
+     * @param callable $reset Clears whatever the previous request left behind
+     */
+    public static function onWorkerRequest(callable $reset): void
+    {
+        static::$requestResets[] = $reset;
+    }
+
+    /**
+     * Serve requests from memory until the runtime asks this worker to stop.
+     * Routes, middleware, config and loaded classes survive between requests;
+     * anything tied to a single request is rebuilt in beginRequest().
+     */
+    protected static function serve(?callable $callback = null)
+    {
+        static::$serving = true;
+
+        // lets response()->exit() and redirect() end the request without ending the worker
+        Config::set('worker', true);
+
+        // register once, or it would stack up on every request
+        if (\is_callable($callback)) {
+            static::hook('router.after', $callback);
+        }
+
+        \ignore_user_abort(true);
+
+        $handler = static function () {
+            static::beginRequest();
+
+            try {
+                parent::run();
+            } catch (Http\Halt $halt) {
+                // exit() or redirect(): the response is complete, move on
+            } catch (\Throwable $throwable) {
+                // an uncaught throwable would kill the worker and force a full reboot
+                if (!(static::$errorHandler instanceof \Leaf\Crash\Handler)) {
+                    throw $throwable;
+                }
+
+                static::$errorHandler->handle($throwable);
+            }
+        };
+
+        $maxRequests = (int) ($_SERVER['MAX_REQUESTS'] ?? 0);
+
+        for ($handled = 0; !$maxRequests || $handled < $maxRequests; $handled++) {
+            $keepRunning = \frankenphp_handle_request($handler);
+
+            static::endRequest();
+
+            if (!$keepRunning) {
+                break;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Give the incoming request its own request, response and headers objects
+     */
+    protected static function beginRequest()
+    {
+        Config::singleton('request', function () {
+            return new Http\Request();
+        });
+
+        Config::singleton('response', function () {
+            return new Http\Response();
+        });
+
+        Config::singleton('headers', function () {
+            return new Http\Headers();
+        });
+
+        // a crash report should tell the story of this request, not the last one
+        if (\function_exists('crash')) {
+            crash()->breadcrumbs()->clear();
+            crash()->context([
+                'request' => [
+                    'method' => $_SERVER['REQUEST_METHOD'] ?? 'GET',
+                    'url' => $_SERVER['REQUEST_URI'] ?? '/',
+                ],
+            ]);
+        }
+
+        foreach (static::$requestResets as $reset) {
+            $reset();
+        }
+    }
+
+    /**
+     * Release whatever the finished request was holding
+     */
+    protected static function endRequest()
+    {
+        if (\session_status() === \PHP_SESSION_ACTIVE) {
+            \session_write_close();
+        }
     }
 }

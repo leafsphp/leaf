@@ -2,6 +2,20 @@
 
 declare(strict_types=1);
 
+if (!defined('LEAF_WORKER')) {
+    /**
+     * True when this script was started as a worker (Eien, FrankenPHP worker mode).
+     *
+     * The runtime announces itself through the environment, and apps are free to
+     * rewrite the environment while they boot (Leaf MVC reloads it from .env), so
+     * this is read once, here, before any app code runs.
+     */
+    define(
+        'LEAF_WORKER',
+        isset($_SERVER['FRANKENPHP_WORKER']) && function_exists('frankenphp_handle_request')
+    );
+}
+
 if (!function_exists('app')) {
     /**
      * Return the Leaf instance
@@ -148,6 +162,9 @@ if (!function_exists('rescue')) {
     {
         try {
             return $callback();
+        } catch (\Leaf\Http\Halt $halt) {
+            // not a failure: the response was sent and the request is over
+            throw $halt;
         } catch (Throwable $e) {
             if ($report && function_exists('crash')) {
                 // a rescued exception is handled, not fatal, but it still
