@@ -485,6 +485,17 @@ class App extends Router
     protected static $requestReleases = [];
 
     /**
+     * Seconds between clear-outs of expired sessions in a worker
+     */
+    protected const SESSION_CLEANUP_EVERY = 300;
+
+    /**
+     * When this worker should next look at clearing expired sessions. 0 leaves it to PHP.
+     * @var int
+     */
+    protected static $sessionCleanup = 0;
+
+    /**
      * Run code before every request a worker serves.
      *
      * A worker keeps objects alive between requests, so anything a module
@@ -533,6 +544,13 @@ class App extends Router
 
         \ignore_user_abort(true);
 
+        // PHP clears expired sessions on a random 1 in 100 requests, while that visitor
+        // waits for a scan of every session. A worker does it on a timer instead, once
+        // the response is out. Left alone if the app has turned PHP's own cleanup off.
+        if ((int) \ini_get('session.gc_probability') > 0) {
+            static::$sessionCleanup = \time() + static::SESSION_CLEANUP_EVERY;
+        }
+
         $handler = static function () {
             try {
                 // inside the try: a reset may end the request itself, like CORS on a preflight
@@ -548,6 +566,11 @@ class App extends Router
                 }
 
                 static::$errorHandler->handle($throwable);
+            }
+
+            // PHP can only do this while the request's session is still open
+            if (static::$sessionCleanup && \time() >= static::$sessionCleanup && \session_status() === \PHP_SESSION_ACTIVE) {
+                static::cleanUpSessions();
             }
         };
 
@@ -594,6 +617,10 @@ class App extends Router
             ]);
         }
 
+        if (static::$sessionCleanup) {
+            \ini_set('session.gc_probability', '0');
+        }
+
         foreach (static::$requestResets as $reset) {
             $reset();
         }
@@ -611,5 +638,29 @@ class App extends Router
         foreach (static::$requestReleases as $release) {
             $release();
         }
+    }
+
+    /**
+     * Clear expired sessions, at most once per interval across all workers
+     */
+    protected static function cleanUpSessions()
+    {
+        static::$sessionCleanup = \time() + static::SESSION_CLEANUP_EVERY;
+
+        // workers share this file, so only the first one to get here does the work
+        $marker = \sys_get_temp_dir() . '/leaf-session-cleanup-' . \md5(\session_save_path() . \session_name());
+
+        if (\is_file($marker) && \filemtime($marker) > \time() - static::SESSION_CLEANUP_EVERY) {
+            return;
+        }
+
+        \touch($marker);
+
+        // the visitor has their response: don't make them wait for the scan
+        if (\function_exists('frankenphp_finish_request')) {
+            \frankenphp_finish_request();
+        }
+
+        \session_gc();
     }
 }
