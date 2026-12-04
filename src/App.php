@@ -258,6 +258,16 @@ class App extends Router
     public function cors($options = [])
     {
         if (\class_exists('Leaf\Http\Cors')) {
+            // a worker runs this once, at boot, where there is no request to
+            // answer: the headers have to be set again on every request instead
+            if (\defined('LEAF_WORKER') && \LEAF_WORKER) {
+                static::onWorkerRequest(function () use ($options) {
+                    Http\Cors::config($options);
+                });
+
+                return;
+            }
+
             Http\Cors::config($options);
         } else {
             \trigger_error('Cors module not found! Run `leaf install cors` or `composer require leafs/cors` to install the CORS module. This is required to configure CORS.');
@@ -524,9 +534,10 @@ class App extends Router
         \ignore_user_abort(true);
 
         $handler = static function () {
-            static::beginRequest();
-
             try {
+                // inside the try: a reset may end the request itself, like CORS on a preflight
+                static::beginRequest();
+
                 parent::run();
             } catch (Http\Halt $halt) {
                 // exit() or redirect(): the response is complete, move on
