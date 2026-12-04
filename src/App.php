@@ -469,6 +469,12 @@ class App extends Router
     protected static $requestResets = [];
 
     /**
+     * Callbacks that release what a request was holding once a worker has served it
+     * @var callable[]
+     */
+    protected static $requestReleases = [];
+
+    /**
      * Run code before every request a worker serves.
      *
      * A worker keeps objects alive between requests, so anything a module
@@ -481,6 +487,21 @@ class App extends Router
     public static function onWorkerRequest(callable $reset): void
     {
         static::$requestResets[] = $reset;
+    }
+
+    /**
+     * Run code as soon as a worker finishes a request.
+     *
+     * For anything a request must not keep holding once it is over, like
+     * an open database transaction and the locks that come with it.
+     * onWorkerRequest() would only release those when the next request
+     * arrives. Outside worker mode the callback is never called.
+     *
+     * @param callable $release Lets go of whatever the finished request held
+     */
+    public static function afterWorkerRequest(callable $release): void
+    {
+        static::$requestReleases[] = $release;
     }
 
     /**
@@ -574,6 +595,10 @@ class App extends Router
     {
         if (\session_status() === \PHP_SESSION_ACTIVE) {
             \session_write_close();
+        }
+
+        foreach (static::$requestReleases as $release) {
+            $release();
         }
     }
 }

@@ -140,3 +140,17 @@ test('static routes win over dynamic routes regardless of registration order', f
 
     expect(app()->config('testKey.routePriority'))->toBe('static');
 });
+
+test('afterWorkerRequest callbacks run when a worker finishes a request', function () {
+    $released = 0;
+
+    \Leaf\App::afterWorkerRequest(function () use (&$released) {
+        $released++;
+    });
+
+    $endRequest = new ReflectionMethod(\Leaf\App::class, 'endRequest');
+    $endRequest->invoke(null);
+    $endRequest->invoke(null);
+
+    expect($released)->toBe(2);
+});
