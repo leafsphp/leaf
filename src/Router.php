@@ -1090,14 +1090,6 @@ class Router
         $uri = $uri ?? static::getCurrentUri();
         $routeToHandle = static::findRoute($routes, $uri, $quitAfterRun);
 
-        if ($quitAfterRun) {
-            foreach ($routeToHandle as $currentRoute) {
-                static::invoke($currentRoute['handler'], $currentRoute['params']);
-            }
-
-            return count($routeToHandle);
-        }
-
         foreach ($routeToHandle as $currentRoute) {
             static::invoke($currentRoute['handler'], $currentRoute['params']);
         }
