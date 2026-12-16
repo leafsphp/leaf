@@ -238,3 +238,66 @@ test('a worker runs deferred work when it finishes a request', function () {
 
     expect($order)->not->toContain('deferred');
 });
+
+/**
+ * Run deferred work and hand back what Leaf wrote to the error log
+ */
+function deferredLog(): string
+{
+    $log = tempnam(sys_get_temp_dir(), 'leaf-defer');
+    $previous = ini_set('error_log', $log);
+
+    \Leaf\App::runDeferred();
+
+    ini_set('error_log', (string) $previous);
+
+    $written = (string) file_get_contents($log);
+    unlink($log);
+
+    return $written;
+}
+
+test('a callback that keeps deferring itself is stopped', function () {
+    $ran = 0;
+
+    $again = function () use (&$ran, &$again) {
+        $ran++;
+
+        defer($again);
+    };
+
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SERVER['REQUEST_URI'] = '/signup?ref=1';
+
+    defer($again);
+
+    $written = deferredLog();
+
+    expect($ran)->toBe(100);
+    expect($written)->toContain('POST /signup deferred more than 100 callbacks');
+    expect($written)->not->toContain('ref=1');
+
+    // nothing is carried into the next request
+    $ran = 0;
+    \Leaf\App::runDeferred();
+
+    expect($ran)->toBe(0);
+});
+
+test('slow deferred work is logged with the request it came from', function () {
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REQUEST_URI'] = '/report';
+
+    defer(function () {
+        usleep(2100000);
+    });
+
+    expect(deferredLog())->toContain('deferred work for GET /report took 2.1s');
+});
+
+test('quick deferred work logs nothing', function () {
+    defer(function () {
+    });
+
+    expect(deferredLog())->toBe('');
+});

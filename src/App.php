@@ -538,6 +538,24 @@ class App extends Router
     protected static $deferRegistered = false;
 
     /**
+     * The most deferred callbacks one request may run. Deferred work can defer
+     * more work, and this is what stops a callback that keeps adding itself.
+     */
+    protected const DEFER_LIMIT = 100;
+
+    /**
+     * Seconds of deferred work per request before Leaf logs a warning. The
+     * process serving the request cannot take another one in that time.
+     */
+    protected const DEFER_BUDGET = 2.0;
+
+    /**
+     * The request the waiting deferred work belongs to, for log messages
+     * @var string
+     */
+    protected static $deferredFor = '';
+
+    /**
      * Run code after the response has been sent.
      *
      * For work the visitor should not wait for, like sending an email or
@@ -551,6 +569,10 @@ class App extends Router
      */
     public static function defer(callable $work): void
     {
+        if (empty(static::$deferred)) {
+            static::$deferredFor = ($_SERVER['REQUEST_METHOD'] ?? 'GET') . ' ' . (\strtok($_SERVER['REQUEST_URI'] ?? '/', '?') ?: '/');
+        }
+
         static::$deferred[] = $work;
 
         // a worker runs these itself after every request it serves
@@ -587,8 +609,22 @@ class App extends Router
      */
     public static function runDeferred(): void
     {
+        $ran = 0;
+        $startedAt = \microtime(true);
+
         // work deferred from inside a deferred callback joins the same run
         while ($work = \array_shift(static::$deferred)) {
+            if ($ran >= static::DEFER_LIMIT) {
+                $dropped = \count(static::$deferred) + 1;
+                static::$deferred = [];
+
+                \error_log('Leaf: ' . static::$deferredFor . ' deferred more than ' . static::DEFER_LIMIT . " callbacks. $dropped were dropped. Use a queue for work of this size.");
+
+                break;
+            }
+
+            $ran++;
+
             try {
                 $work();
             } catch (Http\Halt $halt) {
@@ -600,6 +636,16 @@ class App extends Router
                     \error_log('Leaf: deferred work failed: ' . $throwable->getMessage() . ' in ' . $throwable->getFile() . ':' . $throwable->getLine());
                 }
             }
+        }
+
+        $seconds = \microtime(true) - $startedAt;
+
+        if ($ran && $seconds > static::DEFER_BUDGET) {
+            \error_log(\sprintf(
+                'Leaf: deferred work for %s took %.1fs. Nothing else is served by this process in that time. Move slow work to a queue.',
+                static::$deferredFor,
+                $seconds
+            ));
         }
     }
 
