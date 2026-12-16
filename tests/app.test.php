@@ -285,14 +285,30 @@ test('a callback that keeps deferring itself is stopped', function () {
 });
 
 test('slow deferred work is logged with the request it came from', function () {
+    // same app with a shorter budget, so the test does not have to sleep for seconds
+    $impatient = new class () extends \Leaf\App {
+        protected const DEFER_BUDGET = 0.05;
+    };
+
     $_SERVER['REQUEST_METHOD'] = 'GET';
     $_SERVER['REQUEST_URI'] = '/report';
 
     defer(function () {
-        usleep(2100000);
+        usleep(120000);
     });
 
-    expect(deferredLog())->toContain('deferred work for GET /report took 2.1s');
+    $log = tempnam(sys_get_temp_dir(), 'leaf-defer');
+    $previous = ini_set('error_log', $log);
+
+    $impatient::runDeferred();
+
+    ini_set('error_log', (string) $previous);
+
+    $written = (string) file_get_contents($log);
+    unlink($log);
+
+    expect($written)->toContain('deferred work for GET /report took');
+    expect($written)->toContain('Move slow work to a queue');
 });
 
 test('quick deferred work logs nothing', function () {
