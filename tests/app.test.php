@@ -154,3 +154,87 @@ test('afterWorkerRequest callbacks run when a worker finishes a request', functi
 
     expect($released)->toBe(2);
 });
+
+test('deferred work waits until it is run, then runs once in order', function () {
+    $ran = [];
+
+    defer(function () use (&$ran) {
+        $ran[] = 'first';
+    });
+
+    \Leaf\App::defer(function () use (&$ran) {
+        $ran[] = 'second';
+    });
+
+    expect($ran)->toBe([]);
+
+    \Leaf\App::runDeferred();
+    \Leaf\App::runDeferred();
+
+    expect($ran)->toBe(['first', 'second']);
+});
+
+test('one failing deferred callback does not stop the rest', function () {
+    $ran = [];
+    $log = tempnam(sys_get_temp_dir(), 'leaf-defer');
+    $previous = ini_set('error_log', $log);
+
+    defer(function () {
+        throw new RuntimeException('mail server is down');
+    });
+
+    defer(function () use (&$ran) {
+        $ran[] = 'still ran';
+    });
+
+    \Leaf\App::runDeferred();
+
+    ini_set('error_log', (string) $previous);
+
+    expect($ran)->toBe(['still ran']);
+
+    unlink($log);
+});
+
+test('work deferred from inside deferred work runs in the same pass', function () {
+    $ran = [];
+
+    defer(function () use (&$ran) {
+        $ran[] = 'outer';
+
+        defer(function () use (&$ran) {
+            $ran[] = 'inner';
+        });
+    });
+
+    \Leaf\App::runDeferred();
+
+    expect($ran)->toBe(['outer', 'inner']);
+});
+
+test('a worker runs deferred work when it finishes a request', function () {
+    $order = [];
+
+    \Leaf\App::afterWorkerRequest(function () use (&$order) {
+        $order[] = 'release';
+    });
+
+    defer(function () use (&$order) {
+        $order[] = 'deferred';
+    });
+
+    $endRequest = new ReflectionMethod(\Leaf\App::class, 'endRequest');
+    $endRequest->invoke(null);
+
+    // an earlier test registered a release too, so look at where the deferred work landed
+    $at = array_search('deferred', $order, true);
+
+    expect($at)->not->toBeFalse();
+    expect($order[$at - 1])->toBe('release');
+    expect($order[$at + 1])->toBe('release');
+
+    $order = [];
+    $endRequest->invoke(null);
+
+    expect($order)->not->toContain('deferred');
+});

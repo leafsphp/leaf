@@ -526,6 +526,84 @@ class App extends Router
     }
 
     /**
+     * Work to do once the current request has been answered
+     * @var callable[]
+     */
+    protected static $deferred = [];
+
+    /**
+     * True once a classic request has been told to run deferred work as it ends
+     * @var bool
+     */
+    protected static $deferRegistered = false;
+
+    /**
+     * Run code after the response has been sent.
+     *
+     * For work the visitor should not wait for, like sending an email or
+     * writing to a log service. On Eien and on PHP-FPM the visitor has the
+     * full response before the callback starts. On PHP's built-in server the
+     * callback still runs last, but the connection stays open until it is done.
+     *
+     * An exception in one callback is reported and the rest still run.
+     *
+     * @param callable $work What to do once the response is out
+     */
+    public static function defer(callable $work): void
+    {
+        static::$deferred[] = $work;
+
+        // a worker runs these itself after every request it serves
+        if (static::$serving || static::$deferRegistered) {
+            return;
+        }
+
+        static::$deferRegistered = true;
+
+        \register_shutdown_function(static function () {
+            if (empty(static::$deferred)) {
+                return;
+            }
+
+            // free the visitor's session so their next request is not held up
+            if (\session_status() === \PHP_SESSION_ACTIVE) {
+                \session_write_close();
+            }
+
+            // hand the response over now where the server lets us
+            if (\function_exists('fastcgi_finish_request')) {
+                \fastcgi_finish_request();
+            } elseif (\function_exists('litespeed_finish_request')) {
+                \litespeed_finish_request();
+            }
+
+            static::runDeferred();
+        });
+    }
+
+    /**
+     * Run and clear the deferred work for the request that just ended
+     * @internal
+     */
+    public static function runDeferred(): void
+    {
+        // work deferred from inside a deferred callback joins the same run
+        while ($work = \array_shift(static::$deferred)) {
+            try {
+                $work();
+            } catch (Http\Halt $halt) {
+                // the response is long gone: nothing left to end
+            } catch (\Throwable $throwable) {
+                if (\function_exists('crash')) {
+                    crash()->capture($throwable, ['level' => 'error']);
+                } else {
+                    \error_log('Leaf: deferred work failed: ' . $throwable->getMessage() . ' in ' . $throwable->getFile() . ':' . $throwable->getLine());
+                }
+            }
+        }
+    }
+
+    /**
      * Serve requests from memory until the runtime asks this worker to stop.
      * Routes, middleware, config and loaded classes survive between requests;
      * anything tied to a single request is rebuilt in beginRequest().
@@ -634,6 +712,18 @@ class App extends Router
         if (\session_status() === \PHP_SESSION_ACTIVE) {
             \session_write_close();
         }
+
+        foreach (static::$requestReleases as $release) {
+            $release();
+        }
+
+        if (empty(static::$deferred)) {
+            return;
+        }
+
+        // the response is out, so this is where deferred work belongs. It starts
+        // clean (the releases above) and is cleaned up after like a request is.
+        static::runDeferred();
 
         foreach (static::$requestReleases as $release) {
             $release();

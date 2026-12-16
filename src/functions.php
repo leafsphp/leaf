@@ -148,6 +148,18 @@ if (!function_exists('make')) {
     }
 }
 
+if (!function_exists('defer')) {
+    /**
+     * Run code after the response has been sent, so the visitor does not wait for it.
+     *
+     * @param callable $work What to do once the response is out
+     */
+    function defer(callable $work): void
+    {
+        \Leaf\App::defer($work);
+    }
+}
+
 if (!function_exists('rescue')) {
     /**
      * Run the given callback and return its result. If an exception occurs, report it and return the default value.
