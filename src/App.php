@@ -653,6 +653,10 @@ class App extends Router
      * Serve requests from memory until the runtime asks this worker to stop.
      * Routes, middleware, config and loaded classes survive between requests;
      * anything tied to a single request is rebuilt in beginRequest().
+     *
+     * On FrankenPHP this is the request loop. A runtime that hands requests to
+     * PHP itself boots the app the same way, gets control back here, and then
+     * calls handleWorkerRequest() and finishWorkerRequest() for each request.
      */
     protected static function serve(?callable $callback = null)
     {
@@ -675,27 +679,12 @@ class App extends Router
             static::$sessionCleanup = \time() + static::SESSION_CLEANUP_EVERY;
         }
 
+        if (!\function_exists('frankenphp_handle_request')) {
+            return true;
+        }
+
         $handler = static function () {
-            try {
-                // inside the try: a reset may end the request itself, like CORS on a preflight
-                static::beginRequest();
-
-                parent::run();
-            } catch (Http\Halt $halt) {
-                // exit() or redirect(): the response is complete, move on
-            } catch (\Throwable $throwable) {
-                // an uncaught throwable would kill the worker and force a full reboot
-                if (!(static::$errorHandler instanceof \Leaf\Crash\Handler)) {
-                    throw $throwable;
-                }
-
-                static::$errorHandler->handle($throwable);
-            }
-
-            // PHP can only do this while the request's session is still open
-            if (static::$sessionCleanup && \time() >= static::$sessionCleanup && \session_status() === \PHP_SESSION_ACTIVE) {
-                static::cleanUpSessions();
-            }
+            static::handleWorkerRequest();
         };
 
         $maxRequests = (int) ($_SERVER['MAX_REQUESTS'] ?? 0);
@@ -703,7 +692,7 @@ class App extends Router
         for ($handled = 0; !$maxRequests || $handled < $maxRequests; $handled++) {
             $keepRunning = \frankenphp_handle_request($handler);
 
-            static::endRequest();
+            static::finishWorkerRequest();
 
             if (!$keepRunning) {
                 break;
@@ -711,6 +700,46 @@ class App extends Router
         }
 
         return true;
+    }
+
+    /**
+     * Serve the request in the superglobals from a booted worker.
+     *
+     * For runtimes that hand each request to PHP themselves: boot the app
+     * once with LEAF_WORKER set (its app()->run() returns at boot), then call
+     * this for every request and finishWorkerRequest() once it is answered.
+     */
+    public static function handleWorkerRequest(): void
+    {
+        try {
+            // inside the try: a reset may end the request itself, like CORS on a preflight
+            static::beginRequest();
+
+            parent::run();
+        } catch (Http\Halt $halt) {
+            // exit() or redirect(): the response is complete, move on
+        } catch (\Throwable $throwable) {
+            // an uncaught throwable would kill the worker and force a full reboot
+            if (!(static::$errorHandler instanceof \Leaf\Crash\Handler)) {
+                throw $throwable;
+            }
+
+            static::$errorHandler->handle($throwable);
+        }
+
+        // PHP can only do this while the request's session is still open
+        if (static::$sessionCleanup && \time() >= static::$sessionCleanup && \session_status() === \PHP_SESSION_ACTIVE) {
+            static::cleanUpSessions();
+        }
+    }
+
+    /**
+     * Release what the request held and run its deferred work. Call it once
+     * the response is out, after handleWorkerRequest().
+     */
+    public static function finishWorkerRequest(): void
+    {
+        static::endRequest();
     }
 
     /**

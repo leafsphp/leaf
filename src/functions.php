@@ -4,15 +4,24 @@ declare(strict_types=1);
 
 if (!defined('LEAF_WORKER')) {
     /**
-     * True when this script was started as a worker (Eien, FrankenPHP worker mode).
+     * True when this script was started as a worker (Eien, FrankenPHP worker mode,
+     * or another runtime that sets LEAF_WORKER=1 and calls App::handleWorkerRequest()).
      *
      * The runtime announces itself through the environment, and apps are free to
      * rewrite the environment while they boot (Leaf MVC reloads it from .env), so
      * this is read once, here, before any app code runs.
+     *
+     * LEAF_WORKER is ignored on SAPIs that start PHP for every request: a
+     * variable left in the environment of php-fpm, Apache or `php -S` would
+     * otherwise make app()->run() return at once and send an empty response.
      */
     define(
         'LEAF_WORKER',
-        isset($_SERVER['FRANKENPHP_WORKER']) && function_exists('frankenphp_handle_request')
+        (isset($_SERVER['FRANKENPHP_WORKER']) && function_exists('frankenphp_handle_request'))
+            || (
+                !in_array(PHP_SAPI, ['fpm-fcgi', 'cgi-fcgi', 'cli-server', 'apache2handler', 'litespeed'], true)
+                && filter_var($_SERVER['LEAF_WORKER'] ?? getenv('LEAF_WORKER'), FILTER_VALIDATE_BOOLEAN)
+            )
     );
 }
 
