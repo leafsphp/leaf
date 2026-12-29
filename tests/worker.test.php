@@ -68,6 +68,40 @@ test('MAX_REQUESTS still stops the FrankenPHP loop', function () {
     expect($result['left'])->toBe(['/stop']);
 });
 
+test('LEAF_WORKER=1 is ignored on a SAPI that runs PHP for every request', function () {
+    // reserve a free port, then hand it to the built-in server
+    $probe = stream_socket_server('tcp://127.0.0.1:0');
+    $address = stream_socket_get_name($probe, false);
+    fclose($probe);
+
+    $server = proc_open(
+        [PHP_BINARY, '-S', $address, '-t', __DIR__ . '/fixtures/per-request'],
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        array_merge(getenv(), ['LEAF_WORKER' => '1'])
+    );
+
+    try {
+        $body = false;
+        for ($attempt = 0; $attempt < 50 && $body === false; $attempt++) {
+            usleep(100000);
+            $body = @file_get_contents("http://$address/hello/ada", false, stream_context_create([
+                'http' => ['ignore_errors' => true, 'timeout' => 5],
+            ]));
+        }
+
+        expect($body)->not->toBeFalse();
+        expect($http_response_header[0])->toContain('200');
+        expect(json_decode($body, true))->toBe(['name' => 'ada', 'worker' => false, 'sapi' => 'cli-server']);
+    } finally {
+        proc_terminate($server);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($server);
+    }
+});
+
 test('LEAF_WORKER=0 or unset keeps the classic request cycle', function (?string $value) {
     $environment = getenv();
     unset($environment['LEAF_WORKER'], $environment['FRANKENPHP_WORKER']);
