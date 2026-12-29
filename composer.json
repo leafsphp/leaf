@@ -32,7 +32,7 @@
     "prefer-stable": true,
     "require": {
         "php": "^8.2",
-        "leafs/http": "^5.0",
+        "leafs/http": "^5.1",
         "leafs/anchor": "^5.0",
         "leafs/exception": "^5.0"
     },
